@@ -1,0 +1,23 @@
+{
+  "version": "landing-v1",
+  "generatedAt": "2026-11-29T16:23:18.349Z",
+  "poster": "/frames/landing-v1/poster.webp",
+  "desktop": {
+    "count": 64,
+    "width": 1152,
+    "height": 648,
+    "fps": 8.07,
+    "dir": "/frames/landing-v1/desktop",
+    "pad": 4,
+    "ext": "webp"
+  },
+  "mobile": {
+    "count": 52,
+    "width": 540,
+    "height": 960,
+    "fps": 6.56,
+    "dir": "/frames/landing-v1/mobile",
+    "pad": 4,
+    "ext": "webp"
+  }
+}

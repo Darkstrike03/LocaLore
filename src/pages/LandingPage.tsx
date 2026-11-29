@@ -1,14 +1,18 @@
-﻿import { useEffect, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Eye, MapPin, Scroll, Skull, Users, FileText,
   ChevronDown, ChevronRight, ShieldAlert, BookMarked, Camera,
+  LogOut, User,
 } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import type { Creature } from '../types/creature'
 import { useSEO } from '../hooks/useSEO'
+import { useAuth } from '../context/AuthContext'
+import FrameCanvas from '../components/landing/FrameCanvas'
 
-// â”€â”€â”€ IntersectionObserver hook â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// --- IntersectionObserver hook ---------------------------------------------
 function useVisible(threshold = 0.35) {
   const ref = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
@@ -25,7 +29,7 @@ function useVisible(threshold = 0.35) {
   return { ref, visible }
 }
 
-// â”€â”€â”€ Count-up (fires when triggered) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// --- Count-up (fires when triggered) ----------------------------------------
 function Counter({ target, trigger }: { target: number; trigger: boolean }) {
   const [n, setN] = useState(0)
   useEffect(() => {
@@ -44,8 +48,8 @@ function Counter({ target, trigger }: { target: number; trigger: boolean }) {
   return <>{n.toLocaleString()}</>
 }
 
-// â”€â”€â”€ Redacted text â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function Redacted({ children }: { children: React.ReactNode }) {
+// --- Redacted text ----------------------------------------------------------
+function Redacted({ children }: { children: ReactNode }) {
   return (
     <span
       title="[REDACTED]"
@@ -56,21 +60,21 @@ function Redacted({ children }: { children: React.ReactNode }) {
   )
 }
 
-// â”€â”€â”€ Section wrapper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// --- Section wrapper --------------------------------------------------------
 function Scene({ id, children, className = '' }: {
-  id: string; children: React.ReactNode; className?: string
+  id: string; children: ReactNode; className?: string
 }) {
   return (
     <section
       id={id}
-      className={`relative flex h-[calc(100dvh-3.5rem)] snap-start snap-always flex-col overflow-hidden ${className}`}
+      className={`relative flex min-h-[100dvh] flex-col overflow-hidden py-28 ${className}`}
     >
       {children}
     </section>
   )
 }
 
-// â”€â”€â”€ Creature card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// --- Creature card ----------------------------------------------------------
 function CreatureCard({ creature, delay }: { creature: Creature; delay: number }) {
   const { ref, visible } = useVisible(0.1)
   return (
@@ -93,7 +97,7 @@ function CreatureCard({ creature, delay }: { creature: Creature; delay: number }
           <div>
             <p className="font-heading text-base text-gold leading-tight">{creature.name}</p>
             <p className="font-ui text-[9px] uppercase tracking-[0.25em] text-parchment-muted mt-0.5">
-              {creature.region} Â· {creature.country}
+              {creature.region} &middot; {creature.country}
             </p>
           </div>
         </div>
@@ -110,7 +114,7 @@ function CreatureCard({ creature, delay }: { creature: Creature; delay: number }
   )
 }
 
-// â”€â”€â”€ Page â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// --- Page -------------------------------------------------------------------
 export default function LandingPage() {
   useSEO({
     title: 'Global Folklore & Creature Atlas',
@@ -126,7 +130,7 @@ export default function LandingPage() {
             name: 'What is LocaLore?',
             acceptedAnswer: {
               '@type': 'Answer',
-              text: 'LocaLore is a free, community-driven bestiary and interactive world map of folklore creatures — including yokai, spirits, demons, cryptids, and local legends from every culture. Users can explore entries, submit new creatures, and file sighting reports.',
+              text: 'LocaLore is a free, community-driven bestiary and interactive world map of folklore creatures - including yokai, spirits, demons, cryptids, and local legends from every culture. Users can explore entries, submit new creatures, and file sighting reports.',
             },
           },
           {
@@ -149,13 +153,35 @@ export default function LandingPage() {
       },
     ],
   })
+
+  const { user, signOut, openAuthModal } = useAuth()
   const [stats, setStats] = useState({ creatures: 0, sightings: 0, witnesses: 0 })
   const [recent, setRecent] = useState<Creature[]>([])
+  const [ready, setReady] = useState(false)
+
+  const trackRef = useRef<HTMLDivElement | null>(null)
+  const progressBarRef = useRef<HTMLDivElement | null>(null)
+  const loadBarRef = useRef<HTMLDivElement | null>(null)
 
   const scene2 = useVisible(0.3)
   const scene3 = useVisible(0.3)
   const scene4 = useVisible(0.3)
   const scene5 = useVisible(0.4)
+
+  const handleReady = useCallback(() => setReady(true), [])
+  const handleLoadProgress = useCallback((progress: number) => {
+    if (loadBarRef.current) loadBarRef.current.style.width = `${Math.round(progress * 100)}%`
+  }, [])
+  const handleScrollProgress = useCallback((progress: number) => {
+    if (progressBarRef.current) progressBarRef.current.style.transform = `scaleX(${progress})`
+  }, [])
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    const root = document.documentElement
+    root.classList.add('landing-scroll')
+    return () => root.classList.remove('landing-scroll')
+  }, [])
 
   useEffect(() => {
     Promise.all([
@@ -170,23 +196,86 @@ export default function LandingPage() {
   }, [])
 
   return (
-    <>
-      {/* â”€â”€ outer scroll-snap container â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
-      <div
-        className="h-[calc(100dvh-3.5rem)] snap-y snap-mandatory overflow-y-scroll"
-        style={{ scrollbarWidth: 'none' }}
-      >
+    <div className="relative">
+      <FrameCanvas
+        trackRef={trackRef}
+        onReady={handleReady}
+        onLoadProgress={handleLoadProgress}
+        onScrollProgress={handleScrollProgress}
+      />
 
-        {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• SCENE 1 â€” THE SUMMONS â•â• */}
-        <Scene id="summons" className="items-center justify-center bg-void">
+      {/* Readability gradient over the footage */}
+      <div className="pointer-events-none fixed inset-0 z-[1] bg-[radial-gradient(ellipse_at_center,transparent_20%,rgba(2,2,4,0.62)_78%)]" />
+      <div className="pointer-events-none fixed inset-0 z-[2] bg-gradient-to-b from-void/80 via-void/10 to-void/90" />
 
-          {/* Ambient radial glow */}
+      {/* Floating archive bar */}
+      <header className="fixed inset-x-0 top-0 z-50">
+        <div className="bg-gradient-to-b from-void/95 via-void/55 to-transparent pb-6">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+            <Link to="/" className="group flex items-center gap-3" aria-label="LocaLore home">
+              <span className="relative flex h-9 w-9 items-center justify-center">
+                <span className="absolute inset-0 rounded-full border border-gold/40 animate-glow-pulse" />
+                <span className="absolute inset-1 rounded-full bg-app-surface" />
+                <Eye className="relative h-4 w-4 text-gold drop-shadow-gold" />
+              </span>
+              <div className="leading-none">
+                <div className="font-heading text-base tracking-[0.18em] text-gold transition-colors group-hover:text-gold/90">
+                  LocaLore
+                </div>
+                <div className="mt-0.5 hidden text-[9px] font-ui uppercase tracking-[0.3em] text-parchment-muted sm:block">
+                  Forbidden Folklore Archive
+                </div>
+              </div>
+            </Link>
+
+            <div className="flex items-center gap-2">
+              <Link to="/map" className="btn-summon inline-flex items-center gap-1.5 px-3 py-2 text-[10px] sm:px-4 sm:text-[11px]">
+                <MapPin className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Enter Archive</span>
+                <span className="sm:hidden">Enter</span>
+              </Link>
+
+              {user ? (
+                <>
+                  <Link
+                    to="/profile"
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-app-border bg-app-surface/60 px-2.5 text-[10px] font-ui uppercase tracking-[0.2em] text-parchment-muted transition hover:border-gold/40 hover:text-gold"
+                  >
+                    <User className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Profile</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    title="Sign out"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-app-border text-parchment-muted transition hover:border-crimson/50 hover:text-crimson"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openAuthModal}
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-app-border px-2.5 text-[10px] font-ui uppercase tracking-[0.2em] text-parchment-muted transition hover:border-gold/40 hover:text-gold"
+                >
+                  <User className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Sign in</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div ref={trackRef} className="relative z-10">
+        {/* SCENE 1 - THE SUMMONS */}
+        <Scene id="summons" className="items-center justify-center">
           <div className="pointer-events-none absolute inset-0">
             <div className="absolute left-1/2 top-1/2 h-[700px] w-[700px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gold/[0.03] blur-[120px]" />
             <div className="absolute left-1/3 bottom-1/4 h-[300px] w-[300px] rounded-full bg-crimson/[0.04] blur-[80px]" />
           </div>
 
-          {/* Faint rune grid */}
           <div
             className="pointer-events-none absolute inset-0 opacity-[0.025]"
             style={{
@@ -195,21 +284,19 @@ export default function LandingPage() {
             }}
           />
 
-          {/* Sequential text lines â€” pure CSS delays */}
-          <div className="relative z-10 mx-auto flex max-w-2xl flex-col items-center gap-0 text-center px-4">
-
+          <div className="relative z-10 mx-auto flex max-w-2xl flex-col items-center gap-0 px-4 text-center">
             <div className="overflow-hidden mb-1">
               <p
                 className="font-heading text-[11px] uppercase tracking-[0.5em] text-parchment-dim/60"
                 style={{ animation: 'land-rise 0.8s ease forwards', animationDelay: '0.1s', opacity: 0 }}
               >
-                Archive Â· Entry Â· 0001
+                Archive &middot; Entry &middot; 0001
               </p>
             </div>
 
             <div className="overflow-hidden mt-6">
               <h1
-                className="font-heading text-4xl sm:text-5xl lg:text-6xl text-gold leading-none tracking-[0.04em]"
+                className="font-heading text-4xl sm:text-5xl lg:text-6xl text-gold leading-none tracking-[0.04em] drop-shadow-[0_2px_24px_rgba(0,0,0,0.9)]"
                 style={{ animation: 'land-rise 1s ease forwards', animationDelay: '0.5s', opacity: 0 }}
               >
                 The creatures were here
@@ -217,7 +304,7 @@ export default function LandingPage() {
             </div>
             <div className="overflow-hidden">
               <h1
-                className="font-heading text-4xl sm:text-5xl lg:text-6xl text-parchment/40 italic leading-none tracking-[0.04em]"
+                className="font-heading text-4xl sm:text-5xl lg:text-6xl text-parchment/40 italic leading-none tracking-[0.04em] drop-shadow-[0_2px_24px_rgba(0,0,0,0.9)]"
                 style={{ animation: 'land-rise 1s ease forwards', animationDelay: '1.1s', opacity: 0 }}
               >
                 before your maps were drawn.
@@ -233,9 +320,7 @@ export default function LandingPage() {
               <Eye className="relative h-5 w-5 text-gold drop-shadow-gold animate-flicker" />
             </div>
 
-            <div
-              style={{ animation: 'land-rise 0.8s ease forwards', animationDelay: '2.4s', opacity: 0 }}
-            >
+            <div style={{ animation: 'land-rise 0.8s ease forwards', animationDelay: '2.4s', opacity: 0 }}>
               <p className="font-heading text-sm sm:text-base uppercase tracking-[0.35em] text-gold/80">
                 LocaLore
               </p>
@@ -274,15 +359,14 @@ export default function LandingPage() {
               >
                 <Eye className="h-2.5 w-2.5 text-gold/70" />
                 <span className="font-ui text-[9px] uppercase tracking-[0.3em] text-gold/70">
-                  {stats.creatures.toLocaleString()} entities catalogued Â· 0 of them verified safe
+                  {stats.creatures.toLocaleString()} entities catalogued &middot; 0 of them verified safe
                 </span>
               </div>
             )}
           </div>
 
-          {/* Scroll nudge */}
           <div
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5"
+            className="absolute bottom-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5"
             style={{ animation: 'land-rise 0.5s ease forwards', animationDelay: '4.8s', opacity: 0 }}
           >
             <span className="font-ui text-[8px] uppercase tracking-[0.4em] text-parchment-dim/40">Scroll</span>
@@ -290,13 +374,11 @@ export default function LandingPage() {
           </div>
         </Scene>
 
-        {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• SCENE 2 â€” THE RECORD â•â• */}
-        <Scene id="record" className="items-center justify-center bg-app-background">
-
-          {/* Coordinate scatter */}
+        {/* SCENE 2 - THE RECORD */}
+        <Scene id="record" className="items-center justify-center">
           <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-[0.04]">
-            {['35.6Â°N 139.7Â°E','51.5Â°N 0.1Â°W','48.8Â°N 2.3Â°E','13.7Â°N 100.5Â°E',
-              '35.2Â°N 136.9Â°E','22.3Â°N 114.2Â°E','40.7Â°N 74.0Â°W','55.7Â°N 37.6Â°E'].map((coord, i) => (
+            {['35.6N 139.7E', '51.5N 0.1W', '48.8N 2.3E', '13.7N 100.5E',
+              '35.2N 136.9E', '22.3N 114.2E', '40.7N 74.0W', '55.7N 37.6E'].map((coord, i) => (
               <span key={i} className="absolute font-mono text-[10px] text-gold"
                 style={{ left: `${8 + (i * 11) % 84}%`, top: `${10 + (i * 17) % 78}%` }}>
                 {coord}
@@ -304,12 +386,12 @@ export default function LandingPage() {
             ))}
           </div>
 
-          <div ref={scene2.ref} className="relative z-10 mx-auto max-w-3xl w-full px-6 text-center">
+          <div ref={scene2.ref} className="relative z-10 mx-auto w-full max-w-3xl px-6 text-center">
             <div className={`transition-all duration-700 ${scene2.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
               <p className="section-label mb-2 flex items-center justify-center gap-1.5">
                 <Eye className="h-3 w-3" /> The Record
               </p>
-              <h2 className="font-heading text-3xl sm:text-4xl text-gold leading-tight mb-3">
+              <h2 className="font-heading text-3xl sm:text-4xl text-gold leading-tight mb-3 drop-shadow-[0_2px_20px_rgba(0,0,0,0.85)]">
                 The record is older than the archive.
               </h2>
               <p className="font-body text-parchment-muted/80 text-base max-w-xl mx-auto leading-relaxed mb-8">
@@ -340,7 +422,7 @@ export default function LandingPage() {
             </div>
 
             <div className={`flex flex-wrap justify-center gap-2 mb-8 transition-all duration-700 delay-400 ${scene2.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'}`}>
-              {['Japan','India','Europe','South-East Asia','Americas','Africa','+ more'].map(r => (
+              {['Japan', 'India', 'Europe', 'South-East Asia', 'Americas', 'Africa', '+ more'].map(r => (
                 <span key={r} className="rounded-full border border-gold/20 bg-gold/5 px-3 py-1 font-ui text-[9px] uppercase tracking-[0.25em] text-gold/60">{r}</span>
               ))}
             </div>
@@ -353,18 +435,18 @@ export default function LandingPage() {
           </div>
         </Scene>
 
-        {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• SCENE 3 â€” WITNESSED â•â• */}
-        <Scene id="witnessed" className="items-center justify-center bg-void">
+        {/* SCENE 3 - WITNESSED */}
+        <Scene id="witnessed" className="items-center justify-center">
           <div className="pointer-events-none absolute inset-0">
             <div className="absolute left-1/2 top-1/2 h-[500px] w-[500px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-crimson/[0.03] blur-[100px]" />
           </div>
 
-          <div ref={scene3.ref} className="relative z-10 mx-auto max-w-4xl w-full px-4 sm:px-6">
+          <div ref={scene3.ref} className="relative z-10 mx-auto w-full max-w-4xl px-4 sm:px-6">
             <div className={`mb-6 text-center transition-all duration-700 ${scene3.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
               <p className="section-label mb-1.5 flex items-center justify-center gap-1.5">
                 <Eye className="h-3 w-3" /> Recently surfaced
               </p>
-              <h2 className="font-heading text-2xl sm:text-3xl text-gold">
+              <h2 className="font-heading text-2xl sm:text-3xl text-gold drop-shadow-[0_2px_20px_rgba(0,0,0,0.85)]">
                 The following have been reported.
               </h2>
               <p className="mt-1.5 font-ui text-[10px] uppercase tracking-[0.25em] text-parchment-dim/50">
@@ -378,17 +460,17 @@ export default function LandingPage() {
               </div>
             ) : (
               <div className="mb-5 text-center">
-                <p className="font-ui text-[11px] text-parchment-dim/40 uppercase tracking-[0.2em]">Connecting to archiveâ€¦</p>
+                <p className="font-ui text-[11px] text-parchment-dim/40 uppercase tracking-[0.2em]">Connecting to archive...</p>
               </div>
             )}
 
             <div className={`mx-auto max-w-2xl transition-all duration-700 delay-500 ${scene3.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'}`}>
-              <div className="rounded-xl border border-app-border/50 bg-app-surface/50 px-5 py-4">
-                <p className="font-ui text-[8px] uppercase tracking-[0.3em] text-parchment-muted/40 mb-2">Archive note Â· Witness testimonial</p>
+              <div className="rounded-xl border border-app-border/50 bg-app-surface/80 px-5 py-4 backdrop-blur-sm">
+                <p className="font-ui text-[8px] uppercase tracking-[0.3em] text-parchment-muted/40 mb-2">Archive note &middot; Witness testimonial</p>
                 <p className="font-body text-sm text-parchment/60 leading-relaxed italic">
                   "I bowed, as most accounts suggested. It bowed back. The water in its head stayed perfectly still.
                   I don't know what that means.{' '}
-                  <span className="not-italic">â€” Witness <Redacted>â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ</Redacted>, <Redacted>Iwate Prefecture</Redacted>, 2021"</span>
+                  <span className="not-italic">&mdash; Witness <Redacted>REDACTED</Redacted>, <Redacted>Iwate Prefecture</Redacted>, 2021"</span>
                 </p>
               </div>
               <div className="mt-4 flex justify-center gap-4">
@@ -400,28 +482,28 @@ export default function LandingPage() {
           </div>
         </Scene>
 
-        {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• SCENE 4 â€” THE ORDER â•â• */}
-        <Scene id="order" className="items-center justify-center bg-app-background">
-          <div ref={scene4.ref} className="relative z-10 mx-auto max-w-4xl w-full px-4 sm:px-6">
+        {/* SCENE 4 - THE ORDER */}
+        <Scene id="order" className="items-center justify-center">
+          <div ref={scene4.ref} className="relative z-10 mx-auto w-full max-w-4xl px-4 sm:px-6">
             <div className={`mb-6 text-center transition-all duration-700 ${scene4.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
               <p className="section-label mb-1.5 flex items-center justify-center gap-1.5">
                 <BookMarked className="h-3 w-3" /> What you gain
               </p>
-              <h2 className="font-heading text-2xl sm:text-3xl text-gold">
+              <h2 className="font-heading text-2xl sm:text-3xl text-gold drop-shadow-[0_2px_20px_rgba(0,0,0,0.85)]">
                 Those who enter the archive receive:
               </h2>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-6">
               {[
-                { icon: MapPin, title: 'A cursed atlas', body: 'Glowing pins. Every one a fragment of a much older map â€” one that predates any country that claims the land.', delay: 0 },
+                { icon: MapPin, title: 'A cursed atlas', body: 'Glowing pins. Every one a fragment of a much older map - one that predates any country that claims the land.', delay: 0 },
                 { icon: FileText, title: 'The right to file', body: "Did you see something? The archive is accepting accounts. It doesn't need you to believe what you saw. It already does.", delay: 120 },
                 { icon: ShieldAlert, title: 'Survival notes', body: 'Each entry carries them. Following them is, strictly speaking, not a condition of membership.', delay: 240 },
                 { icon: Camera, title: 'AR Conjuring', body: 'Point your phone at reality. Summon the creature on top of it. We accept no liability for what happens next.', delay: 360 },
               ].map(({ icon: Icon, title, body, delay }) => (
                 <div
                   key={title}
-                  className={`group relative overflow-hidden rounded-xl border border-app-border bg-app-surface p-5 hover:border-gold/30 hover:shadow-gold-glow transition-all duration-700 ${scene4.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
+                  className={`group relative overflow-hidden rounded-xl border border-app-border bg-app-surface/90 p-5 backdrop-blur-sm hover:border-gold/30 hover:shadow-gold-glow transition-all duration-700 ${scene4.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
                   style={{ transitionDelay: scene4.visible ? `${delay}ms` : '0ms' }}
                 >
                   <div className="absolute top-0 right-0 h-8 w-8 overflow-hidden rounded-tr-xl pointer-events-none">
@@ -444,8 +526,8 @@ export default function LandingPage() {
           </div>
         </Scene>
 
-        {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• SCENE 5 â€” THE DOOR â•â• */}
-        <Scene id="door" className="items-center justify-center bg-void">
+        {/* SCENE 5 - THE DOOR */}
+        <Scene id="door" className="items-center justify-center">
           <div className="pointer-events-none absolute inset-0">
             <div className="absolute left-1/2 top-1/2 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gold/[0.05] blur-[100px]" />
           </div>
@@ -459,7 +541,7 @@ export default function LandingPage() {
             </div>
 
             <div className={`transition-all duration-700 delay-300 ${scene5.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
-              <h2 className="font-heading text-3xl sm:text-4xl text-gold mb-3">
+              <h2 className="font-heading text-3xl sm:text-4xl text-gold mb-3 drop-shadow-[0_2px_20px_rgba(0,0,0,0.85)]">
                 The door has been open
                 <br />
                 <span className="text-parchment/40 italic">for some time.</span>
@@ -478,17 +560,42 @@ export default function LandingPage() {
             </div>
 
             <div className={`flex gap-4 transition-all duration-700 delay-700 ${scene5.visible ? 'opacity-100' : 'opacity-0'}`}>
-              {[{to:'/about',l:'About'},{to:'/submit',l:'Submit'},{to:'/library',l:'Library'},{to:'/privacy',l:'Privacy'}].map(({to,l}) => (
+              {[{ to: '/about', l: 'About' }, { to: '/submit', l: 'Submit' }, { to: '/library', l: 'Library' }, { to: '/privacy', l: 'Privacy' }].map(({ to, l }) => (
                 <Link key={to} to={to} className="font-ui text-[9px] uppercase tracking-[0.25em] text-parchment-dim/40 hover:text-gold/70 transition-colors">{l}</Link>
               ))}
             </div>
 
             <p className={`font-heading text-[9px] tracking-[0.4em] text-parchment-dim/20 uppercase transition-all duration-700 delay-900 ${scene5.visible ? 'opacity-100' : 'opacity-0'}`}>
-              LocaLore Â· Forbidden Folklore Archive
+              LocaLore &middot; Forbidden Folklore Archive
             </p>
           </div>
         </Scene>
+      </div>
 
+      <div className="fixed inset-x-0 bottom-0 z-40 h-[2px] bg-gold/10">
+        <div
+          ref={progressBarRef}
+          className="h-full origin-left bg-gold/70"
+          style={{ transform: 'scaleX(0)' }}
+        />
+      </div>
+
+      <div
+        className={`fixed inset-0 z-[60] flex items-center justify-center bg-void transition-opacity duration-700 ${ready ? 'pointer-events-none opacity-0' : 'opacity-100'}`}
+      >
+        <div className="flex flex-col items-center gap-4">
+          <span className="relative flex h-16 w-16 items-center justify-center">
+            <span className="absolute inset-0 rounded-full border border-gold/20 animate-glow-pulse" />
+            <span className="absolute inset-2 rounded-full bg-app-surface border border-gold/30" />
+            <Eye className="relative h-6 w-6 text-gold animate-flicker" />
+          </span>
+          <p className="font-heading text-[10px] uppercase tracking-[0.35em] text-gold/70">
+            Opening the archive
+          </p>
+          <div className="h-px w-40 overflow-hidden bg-gold/10">
+            <div ref={loadBarRef} className="h-full bg-gold/60 transition-[width] duration-300" style={{ width: '0%' }} />
+          </div>
+        </div>
       </div>
 
       <style>{`
@@ -496,7 +603,9 @@ export default function LandingPage() {
           from { opacity: 0; transform: translateY(20px); }
           to   { opacity: 1; transform: translateY(0); }
         }
+        html.landing-scroll { scrollbar-width: none; }
+        html.landing-scroll::-webkit-scrollbar { display: none; }
       `}</style>
-    </>
+    </div>
   )
 }
