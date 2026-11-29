@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react'
-import { Route, Routes, NavLink, Navigate, useLocation } from 'react-router-dom'
+import { Route, Routes, NavLink, useLocation } from 'react-router-dom'
 import { Eye, BookOpen, MapPin, Scroll, User, LogOut, X, Menu, Skull, BookMarked, Trophy, Users, Tag, Gavel, ArrowRightLeft, ChevronDown, Archive, Layers, Bookmark, Flame, Calendar } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import AuthModal from './components/AuthModal'
@@ -59,6 +59,7 @@ const communityItems = [
 function App() {
   const { user, signOut, openAuthModal } = useAuth()
   const location = useLocation()
+  const isLanding = location.pathname === '/'
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [communityOpen, setCommunityOpen] = useState(false)
@@ -92,7 +93,7 @@ function App() {
       <AuthModal />
 
       {/* ── HEADER ── */}
-      <header
+      {!isLanding && <header
         className={`sticky top-0 z-50 transition-all duration-300 ${
           scrolled
             ? 'border-b border-app-border bg-void/95 backdrop-blur-2xl shadow-void-deep'
@@ -350,9 +351,9 @@ function App() {
             </nav>
           </div>
         )}
-      </header>
-      <SeasonalBanner />
-      <LiveCounterBar />
+      </header>}
+      {!isLanding && <SeasonalBanner />}
+      {!isLanding && <LiveCounterBar />}
 
       {/* ── MAIN CONTENT ── */}
       <main className="flex-1">
@@ -365,7 +366,7 @@ function App() {
           </div>
         }>
           <Routes>
-          <Route path="/" element={user ? <Navigate to="/map" replace /> : <LandingPage />} />
+          <Route path="/" element={<LandingPage />} />
           <Route path="/map" element={<HomePage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/creatures/:slug" element={<CreatureProfilePage />} />
@@ -398,7 +399,7 @@ function App() {
       </main>
 
       {/* ── FOOTER — hidden on the map page (fullscreen viewport, no scrollable area) ── */}
-      {location.pathname !== '/map' && <footer className="border-t border-app-border bg-void py-6 text-center">
+      {!isLanding && location.pathname !== '/map' && <footer className="border-t border-app-border bg-void py-6 text-center">
         <p className="font-heading text-[10px] tracking-[0.4em] text-parchment-dim uppercase">
           LocaLore · Forbidden Folklore Archive
         </p>

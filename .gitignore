@@ -15,6 +15,9 @@ dist-ssr
 .env
 .env.*
 
+# Source video (generated frames are committed under public/frames)
+media/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
