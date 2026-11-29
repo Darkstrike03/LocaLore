@@ -137,6 +137,7 @@ function LibraryPage() {
       .from('creatures')
       .select('*')
       .order('created_at', { ascending: false })
+      .range(0, 10000)
       .then(({ data, error }) => {
         if (!error && data) setCreatures(data as Creature[])
         setLoading(false)
