@@ -162,7 +162,7 @@ function App() {
               </button>
 
               {communityOpen && (
-                <div className="absolute left-0 top-full z-50 mt-1.5 w-44 overflow-hidden rounded-xl border border-app-border bg-void/98 py-1 shadow-void-deep backdrop-blur-2xl animate-rise">
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-44 overflow-hidden rounded-xl border border-app-border bg-void/98 py-1 shadow-void-deep animate-rise">
                   {communityItems.map(({ to, icon: Icon, label }) => (
                     <NavLink
                       key={to}
