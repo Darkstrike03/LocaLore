@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react'
-import { MapContainer as RLMapContainer, Marker as RLMarker, Popup, TileLayer as RLTileLayer } from 'react-leaflet'
-import MapLibreMap from '../components/MapLibreMap'
+import { useState, useEffect, useRef } from 'react'
+import { MapContainer as RLMapContainer, Marker as RLMarker, Popup, TileLayer as RLTileLayer, ZoomControl } from 'react-leaflet'
+import MapLibreMap, { type MapLibreHandle } from '../components/MapLibreMap'
 import MapControls from '../components/MapControls'
 import MapLegend from '../components/MapLegend'
+import MapViewportController from '../components/MapViewportController'
+import { WORLD_BOUNDS, WORLD_CENTER } from '../lib/mapConfig'
 import L from 'leaflet'
 import { Link } from 'react-router-dom'
 import { Eye, MapPin, Skull, ShieldAlert, Sword, BookMarked, ChevronRight, DoorOpen } from 'lucide-react'
@@ -11,8 +13,6 @@ import RecentlyWitnessed from '../components/RecentlyWitnessed'
 import type { Creature } from '../types/creature'
 import { supabase } from '../lib/supabaseClient'
 import { useSEO } from '../hooks/useSEO'
-
-const WORLD_CENTER: [number, number] = [25, 20]
 
 /** Build a custom leaflet DivIcon — glowing eye rune */
 function makeCreatureIcon(verified: boolean) {
@@ -100,12 +100,43 @@ function HomePage() {
   const Map: any = RLMapContainer
   const DarkTile: any = RLTileLayer
   const RMarker: any = RLMarker
+  const mapRef = useRef<L.Map | null>(null)
+  const maplibreRef = useRef<MapLibreHandle | null>(null)
 
   const [mapMode, setMapMode] = useState<'dark' | 'satellite' | 'vector'>('dark')
 
+  const pinPoints: [number, number][] = creatures
+    .filter((c) => c.latitude != null && c.longitude != null)
+    .map((c) => [c.latitude as number, c.longitude as number] as [number, number])
+
   const handleSelect = (c: Creature) => {
+    if (mapMode !== 'vector' && mapRef.current && c.latitude != null && c.longitude != null) {
+      mapRef.current.flyTo(
+        [c.latitude, c.longitude],
+        Math.max(mapRef.current.getZoom(), 5),
+        { duration: 0.8 },
+      )
+    }
     setSelected(c)
     setSidebarVisible(true)
+  }
+
+  const handleReset = () => {
+    if (mapMode === 'vector') {
+      maplibreRef.current?.reset()
+      return
+    }
+    const map = mapRef.current
+    if (!map) return
+    if (pinPoints.length > 0) {
+      map.flyToBounds(L.latLngBounds(pinPoints), {
+        padding: [48, 48],
+        maxZoom: 5,
+        duration: 0.8,
+      })
+    } else {
+      map.flyTo(WORLD_CENTER, map.getBoundsZoom(WORLD_BOUNDS, true), { duration: 0.8 })
+    }
   }
 
   return (
@@ -113,10 +144,11 @@ function HomePage() {
 
       {/* ── MAP ── */}
       <div className="relative flex-1 min-h-[55vh] md:min-h-0 z-0">
-        <MapControls mapMode={mapMode} setMapMode={setMapMode} />
+        <MapControls mapMode={mapMode} setMapMode={setMapMode} onReset={handleReset} />
 
         {mapMode === 'vector' ? (
           <MapLibreMap
+            ref={maplibreRef}
             center={WORLD_CENTER}
             zoom={3}
             markers={creatures
@@ -125,19 +157,44 @@ function HomePage() {
           />
         ) : (
           <Map
+            ref={mapRef}
             center={WORLD_CENTER}
             zoom={3}
-            minZoom={2}
             className="h-full w-full"
             zoomControl={false}
             attributionControl={false}
+            maxBounds={WORLD_BOUNDS}
+            maxBoundsViscosity={1}
+            worldCopyJump={false}
+            zoomSnap={0.5}
+            zoomDelta={0.5}
+            wheelPxPerZoomLevel={120}
+            maxZoom={18}
           >
-            <DarkTile
-              attribution={mapMode === 'dark' ? '&copy; <a href="https://carto.com/">CARTO</a>' : 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}
-              url={mapMode === 'dark'
-                ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-                : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'}
-            />
+            <ZoomControl position="bottomright" />
+            <MapViewportController focusPoints={pinPoints} />
+            {mapMode === 'dark' ? (
+              <>
+                <DarkTile
+                  attribution='Tiles &copy; Esri — Esri, DeLorme, NAVTEQ'
+                  url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+                  noWrap
+                  maxNativeZoom={16}
+                />
+                <DarkTile
+                  url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+                  noWrap
+                  maxNativeZoom={16}
+                />
+              </>
+            ) : (
+              <DarkTile
+                attribution='Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+                url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                noWrap
+                maxNativeZoom={19}
+              />
+            )}
           {mapLoading && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-void/80 backdrop-blur-sm">
               <div className="flex flex-col items-center gap-3">

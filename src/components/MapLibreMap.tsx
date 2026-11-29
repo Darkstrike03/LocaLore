@@ -1,36 +1,66 @@
-import { useEffect, useRef } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { WORLD_CENTER } from '../lib/mapConfig'
 
 type Marker = { id: string; lat: number; lng: number; title?: string; description?: string }
 
-export default function MapLibreMap({
-  center = [25, 20] as [number, number],
-  zoom = 3,
-  markers = [] as Marker[],
-}: {
-  center?: [number, number]
-  zoom?: number
-  markers?: Marker[]
-}) {
-  const ref = useRef<HTMLDivElement | null>(null)
+export type MapLibreHandle = { reset: () => void }
+
+const MapLibreMap = forwardRef<
+  MapLibreHandle,
+  {
+    center?: [number, number]
+    zoom?: number
+    markers?: Marker[]
+  }
+>(function MapLibreMap(
+  {
+    center = WORLD_CENTER,
+    zoom = 3,
+    markers = [],
+  },
+  ref,
+) {
+  const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
+  const didFit = useRef(false)
+
+  const fitToMarkers = (map: maplibregl.Map, animate: boolean) => {
+    if (markers.length === 0) return false
+    const first = markers[0]
+    const bounds = new maplibregl.LngLatBounds(
+      [first.lng, first.lat],
+      [first.lng, first.lat],
+    )
+    markers.forEach((m) => bounds.extend([m.lng, m.lat]))
+    map.fitBounds(bounds, { padding: 48, maxZoom: 5, animate })
+    return true
+  }
 
   useEffect(() => {
-    if (!ref.current) return
+    if (!containerRef.current) return
     if (mapRef.current) return
 
     // ensure the map container sits below overlays
-    ref.current.style.position = 'relative'
-    ref.current.style.zIndex = '0'
+    containerRef.current.style.position = 'relative'
+    containerRef.current.style.zIndex = '0'
 
     const map = new maplibregl.Map({
-      container: ref.current,
+      container: containerRef.current,
       style: 'https://demotiles.maplibre.org/style.json',
       center: [center[1], center[0]],
       zoom,
+      maxBounds: [[-180, -85], [180, 85]],
+      renderWorldCopies: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+      minZoom: 1.5,
+      maxZoom: 16,
     })
 
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
     mapRef.current = map
 
     // ensure canvas and layers have neutral z-index so UI overlays remain on top
@@ -55,6 +85,24 @@ export default function MapLibreMap({
     map.setCenter([center[1], center[0]])
     map.setZoom(zoom)
   }, [center, zoom])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      reset: () => {
+        const map = mapRef.current
+        if (!map) return
+        if (!fitToMarkers(map, true)) {
+          map.flyTo({
+            center: [WORLD_CENTER[1], WORLD_CENTER[0]],
+            zoom: 2,
+            duration: 800,
+          })
+        }
+      },
+    }),
+    [markers],
+  )
 
   useEffect(() => {
     const map = mapRef.current
@@ -89,7 +137,14 @@ export default function MapLibreMap({
 
       marker.addTo(map)
     })
+
+    if (!didFit.current && markers.length > 0) {
+      didFit.current = true
+      fitToMarkers(map, false)
+    }
   }, [markers])
 
-  return <div ref={ref} className="h-full w-full rounded-md" />
-}
+  return <div ref={containerRef} className="h-full w-full rounded-md" />
+})
+
+export default MapLibreMap

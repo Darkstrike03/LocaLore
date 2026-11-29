@@ -1,6 +1,8 @@
 ﻿import type { FormEvent } from 'react'
 import { useState } from 'react'
-import { MapContainer as RLMapContainer, Marker, TileLayer as RLTileLayer, useMapEvents } from 'react-leaflet'
+import { MapContainer as RLMapContainer, Marker, TileLayer as RLTileLayer, useMapEvents, ZoomControl } from 'react-leaflet'
+import MapViewportController from '../components/MapViewportController'
+import { WORLD_BOUNDS, WORLD_CENTER } from '../lib/mapConfig'
 import {
   Scroll, MapPin, ImagePlus, AlertTriangle, CheckCircle2,
   Skull, Sparkles, Ghost, Waves, Layers, HelpCircle,
@@ -11,8 +13,6 @@ import { slugify } from '../lib/slugify'
 import { useAuth } from '../context/AuthContext'
 import type { CreatureType } from '../types/creature'
 import { useSEO } from '../hooks/useSEO'
-
-const WORLD_CENTER: [number, number] = [25, 20]
 
 function LocationPicker({
   value,
@@ -338,13 +338,43 @@ function SubmitCreaturePage() {
                   Satellite
                 </button>
               </div>
-              <Map center={WORLD_CENTER} zoom={2} className="h-52 w-full" zoomControl={false}>
-                <DarkTile
-                  attribution={mapMode === 'dark' ? '&copy; <a href="https://carto.com/">CARTO</a>' : 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}
-                  url={mapMode === 'dark'
-                    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-                    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'}
-                />
+              <Map
+                center={WORLD_CENTER}
+                zoom={2}
+                className="h-52 w-full"
+                zoomControl={false}
+                maxBounds={WORLD_BOUNDS}
+                maxBoundsViscosity={1}
+                worldCopyJump={false}
+                zoomSnap={0.5}
+                zoomDelta={0.5}
+                wheelPxPerZoomLevel={120}
+                maxZoom={18}
+              >
+                <ZoomControl position="bottomright" />
+                <MapViewportController />
+                {mapMode === 'dark' ? (
+                  <>
+                    <DarkTile
+                      attribution='Tiles &copy; Esri — Esri, DeLorme, NAVTEQ'
+                      url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+                      noWrap
+                      maxNativeZoom={16}
+                    />
+                    <DarkTile
+                      url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+                      noWrap
+                      maxNativeZoom={16}
+                    />
+                  </>
+                ) : (
+                  <DarkTile
+                    attribution='Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+                    url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                    noWrap
+                    maxNativeZoom={19}
+                  />
+                )}
                 <LocationPicker value={location} onChange={setLocation} />
               </Map>
             </div>
