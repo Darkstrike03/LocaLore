@@ -302,27 +302,22 @@ Deno.serve(async (_req) => {
       if (rarity) {
         // Top 20: exclusive creature card + anima bonus
         const defId = cardDefIds[rarity];
-        await supabase.rpc("increment_copies_minted", { p_def_id: defId });
+        const grade = rarity === "void_touched" ? "mint" : "near_mint";
 
-        const { data: defRow } = await supabase
-          .from("card_definitions")
-          .select("copies_minted")
-          .eq("id", defId)
-          .single();
-        const serial = defRow?.copies_minted ?? 1;
+        // Use atomic mint function to prevent duplicate serial numbers
+        const { data: mintResult, error: mintError } = await supabase.rpc("mint_card", {
+          p_user_id: entry.user_id,
+          p_card_def_id: defId,
+          p_acquired_via: "ritual",
+          p_grade: grade,
+        });
 
-        const { data: newCard } = await supabase
-          .from("user_cards")
-          .insert({
-            user_id:       entry.user_id,
-            card_def_id:   defId,
-            serial_number: serial,
-            acquired_via:  "ritual",
-            grade:         rarity === "void_touched" ? "mint" : "near_mint",
-            is_locked:     false,
-          })
-          .select("id")
-          .single();
+        if (mintError || !mintResult) {
+          console.error(`Failed to mint ritual card for user ${entry.user_id}:`, mintError);
+          continue;
+        }
+
+        const newCard = mintResult.card as { id: string };
 
         const bonus = bonusAnima(rarity);
         await supabase.rpc("increment_anima", { p_user_id: entry.user_id, p_amount: bonus });
