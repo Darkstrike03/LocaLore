@@ -10,38 +10,74 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
   process.exit(1)
 }
 
-async function fetchRows(table, select) {
-  const url = `${SUPABASE_URL}/rest/v1/${table}?select=${encodeURIComponent(select)}&limit=1000`
-  const res = await fetch(url, {
-    headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
-    },
-  })
-  if (!res.ok) throw new Error(`Failed to fetch ${table}: ${res.status}`)
-  return res.json()
-}
+const PAGE_SIZE = 1000
+const MAX_PAGES = 100
+const CANONICAL_BASE = 'https://localore.vercel.app'
 
 const TODAY = new Date().toISOString().split('T')[0]
 
+function xmlEscape(value) {
+  return String(value).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]
+  ))
+}
+
+/**
+ * Fetch every row from a Supabase table. PostgREST caps a single response at
+ * 1,000 rows, so we page with limit/offset until a short page comes back.
+ */
+async function fetchAll(table, select, orderBy) {
+  const rows = []
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const offset = page * PAGE_SIZE
+    const params = new URLSearchParams({
+      select,
+      limit: String(PAGE_SIZE),
+      offset: String(offset),
+    })
+    if (orderBy) params.set('order', orderBy)
+
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${params}`, {
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+      },
+    })
+    if (!res.ok) {
+      const body = await res.text().catch(() => '')
+      throw new Error(`Failed to fetch ${table} (offset ${offset}): ${res.status} ${body}`)
+    }
+
+    const pageRows = await res.json()
+    if (!Array.isArray(pageRows)) {
+      throw new Error(`Unexpected response for ${table}: expected an array`)
+    }
+    rows.push(...pageRows)
+    if (pageRows.length < PAGE_SIZE) return rows
+  }
+  throw new Error(`Too many pages fetching ${table} (exceeded ${MAX_PAGES * PAGE_SIZE} rows)`)
+}
+
 const STATIC_PAGES = [
-  { path: '/',           changefreq: 'weekly',  priority: '1.0' },
-  { path: '/library',   changefreq: 'daily',   priority: '0.9' },
-  { path: '/leaderboard', changefreq: 'daily', priority: '0.7' },
-  { path: '/hub',        changefreq: 'daily',   priority: '0.7' },
-  { path: '/market',     changefreq: 'hourly',  priority: '0.7' },
-  { path: '/auction',    changefreq: 'hourly',  priority: '0.7' },
-  { path: '/about',      changefreq: 'monthly', priority: '0.5' },
-  { path: '/privacy',    changefreq: 'monthly', priority: '0.3' },
-  { path: '/terms',      changefreq: 'monthly', priority: '0.3' },
-  { path: '/contact',    changefreq: 'monthly', priority: '0.4' },
+  { path: '/',            changefreq: 'weekly',  priority: '1.0' },
+  { path: '/library',     changefreq: 'daily',   priority: '0.9' },
+  { path: '/map',         changefreq: 'weekly',  priority: '0.9' },
+  { path: '/calendar',    changefreq: 'weekly',  priority: '0.6' },
+  { path: '/leaderboard', changefreq: 'daily',   priority: '0.7' },
+  { path: '/hub',         changefreq: 'daily',   priority: '0.7' },
+  { path: '/market',      changefreq: 'hourly',  priority: '0.7' },
+  { path: '/auction',     changefreq: 'hourly',  priority: '0.7' },
+  { path: '/about',       changefreq: 'monthly', priority: '0.5' },
+  { path: '/privacy',     changefreq: 'monthly', priority: '0.3' },
+  { path: '/terms',       changefreq: 'monthly', priority: '0.3' },
+  { path: '/contact',     changefreq: 'monthly', priority: '0.4' },
 ]
 
 function makeUrl({ loc, changefreq, priority, lastmod = TODAY }) {
   return [
     '  <url>',
-    `    <loc>${loc}</loc>`,
-    `    <lastmod>${lastmod}</lastmod>`,
+    `    <loc>${xmlEscape(loc)}</loc>`,
+    `    <lastmod>${xmlEscape(lastmod)}</lastmod>`,
     `    <changefreq>${changefreq}</changefreq>`,
     `    <priority>${priority}</priority>`,
     '  </url>',
@@ -49,39 +85,56 @@ function makeUrl({ loc, changefreq, priority, lastmod = TODAY }) {
 }
 
 async function main() {
-  const base = process.env.PUBLIC_URL ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://localore.vercel.app')
+  const base = (process.env.PUBLIC_URL ?? CANONICAL_BASE).replace(/\/+$/, '')
 
-  // Static pages
-  const staticItems = STATIC_PAGES.map(p =>
-    makeUrl({ loc: `${base}${p.path}`, changefreq: p.changefreq, priority: p.priority })
+  const staticItems = STATIC_PAGES.map((p) =>
+    makeUrl({ loc: `${base}${p.path}`, changefreq: p.changefreq, priority: p.priority }),
   )
 
-  // Dynamic: creature slugs
-  const creatures = await fetchRows('creatures', 'slug')
-  const creatureItems = (creatures || []).filter(c => c.slug).map(c =>
-    makeUrl({ loc: `${base}/creatures/${c.slug}`, changefreq: 'monthly', priority: '0.8' })
-  )
+  const creatures = await fetchAll('creatures', 'slug,updated_at', 'slug.asc')
+  const creatureItems = creatures
+    .filter((c) => c.slug)
+    .map((c) =>
+      makeUrl({
+        loc: `${base}/creatures/${encodeURIComponent(c.slug)}`,
+        changefreq: 'monthly',
+        priority: '0.8',
+        lastmod: c.updated_at ? String(c.updated_at).split('T')[0] : TODAY,
+      }),
+    )
 
-  // Dynamic: public user profiles
-  const users = await fetchRows('users', 'username')
-  const profileItems = (users || []).filter(u => u.username).map(u =>
-    makeUrl({ loc: `${base}/profile/${u.username}`, changefreq: 'weekly', priority: '0.6' })
-  )
+  const users = await fetchAll('users', 'username', 'username.asc')
+  const profileItems = users
+    .filter((u) => u.username)
+    .map((u) =>
+      makeUrl({
+        loc: `${base}/profile/${encodeURIComponent(u.username)}`,
+        changefreq: 'weekly',
+        priority: '0.6',
+      }),
+    )
 
   const allItems = [...staticItems, ...creatureItems, ...profileItems]
-  const total = STATIC_PAGES.length + creatureItems.length + profileItems.length
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     allItems.join('\n'),
     '</urlset>',
+    '',
   ].join('\n')
 
   const outDir = path.resolve('public')
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true })
   fs.writeFileSync(path.join(outDir, 'sitemap.xml'), xml, 'utf8')
-  console.log(`Wrote public/sitemap.xml with ${total} entries (${STATIC_PAGES.length} static, ${creatureItems.length} creatures, ${profileItems.length} profiles)`)
+
+  console.log(
+    `Wrote public/sitemap.xml with ${allItems.length} entries ` +
+    `(${STATIC_PAGES.length} static, ${creatureItems.length} creatures, ${profileItems.length} profiles)`,
+  )
 }
 
-main().catch(err => { console.error(err); process.exit(1) })
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})
