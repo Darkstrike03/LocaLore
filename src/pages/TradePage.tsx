@@ -25,23 +25,43 @@ export default function TradePage() {
   const [formError, setFormError]  = useState<string | null>(null)
   const [targetUserId, setTargetUserId] = useState<string | null>(null)
   const [searching, setSearching]  = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const load = useCallback(async () => {
     if (!user) return
     setLoading(true)
     const [{ data: inc }, { data: out }, { data: mine }] = await Promise.all([
       supabase.from('trade_offers')
-        .select('*, from_user:users!from_user_id(username, display_name), offered_cards:user_cards(*, definition:card_definitions(*, creature:creatures(*)))')
+        .select('*, offered_cards:user_cards(*, definition:card_definitions(*, creature:creatures(*)))')
         .eq('to_user_id', user.id).eq('status', 'pending').order('created_at', { ascending: false }),
       supabase.from('trade_offers')
-        .select('*, to_user:users!to_user_id(username, display_name), offered_cards:user_cards(*, definition:card_definitions(*, creature:creatures(*)))')
+        .select('*, offered_cards:user_cards(*, definition:card_definitions(*, creature:creatures(*)))')
         .eq('from_user_id', user.id).in('status', ['pending', 'countered']).order('created_at', { ascending: false }),
       supabase.from('user_cards')
         .select('*, definition:card_definitions(*, creature:creatures(*))')
         .eq('user_id', user.id).eq('is_locked', false).eq('is_listed_market', false).eq('is_listed_auction', false),
     ])
-    setIncoming((inc ?? []) as TradeOffer[])
-    setOutgoing((out ?? []) as TradeOffer[])
+    // Collect all unique user IDs from trades
+    const userIds = new Set<string>()
+    ;(inc ?? []).forEach(o => userIds.add(o.from_user_id))
+    ;(out ?? []).forEach(o => userIds.add(o.to_user_id))
+    // Fetch user data from public.users
+    const { data: users } = await supabase
+      .from('users')
+      .select('id, username, display_name')
+      .in('id', Array.from(userIds))
+    const userMap = new Map(users?.map(u => [u.id, u]) ?? [])
+    // Attach user data to trades
+    const incomingWithUsers = (inc ?? []).map(offer => ({
+      ...offer,
+      from_user: userMap.get(offer.from_user_id)
+    }))
+    const outgoingWithUsers = (out ?? []).map(offer => ({
+      ...offer,
+      to_user: userMap.get(offer.to_user_id)
+    }))
+    setIncoming(incomingWithUsers as TradeOffer[])
+    setOutgoing(outgoingWithUsers as TradeOffer[])
     setMyCards((mine ?? []) as (UserCard & { definition: NonNullable<UserCard['definition']> })[])
     setLoading(false)
   }, [user])
@@ -66,29 +86,58 @@ export default function TradePage() {
   async function submitOffer() {
     if (!user || !targetUserId) return
     if (offeredIds.length === 0 || requestedIds.length === 0) { setFormError('Select at least one card from each side.'); return }
-    // Lock offered cards
-    for (const id of offeredIds) await supabase.from('user_cards').update({ is_locked: true }).eq('id', id)
-    await supabase.from('trade_offers').insert({
-      from_user_id: user.id, to_user_id: targetUserId,
-      offered_card_ids: offeredIds, requested_card_ids: requestedIds, message: message || null,
-    })
-    setOfferedIds([]); setRequestedIds([]); setMessage(''); setTargetUsername(''); setTargetUserId(null); setTheirCards([])
-    setTab('outgoing')
-    void load()
+    setSubmitting(true)
+    setFormError(null)
+    try {
+      // Lock offered cards
+      for (const id of offeredIds) {
+        const { error } = await supabase.from('user_cards').update({ is_locked: true }).eq('id', id)
+        if (error) throw new Error('Failed to lock cards')
+      }
+      const { error: insertError } = await supabase.from('trade_offers').insert({
+        from_user_id: user.id, to_user_id: targetUserId,
+        offered_card_ids: offeredIds, requested_card_ids: requestedIds, message: message || null,
+      })
+      if (insertError) throw new Error('Failed to create trade offer')
+      setOfferedIds([]); setRequestedIds([]); setMessage(''); setTargetUsername(''); setTargetUserId(null); setTheirCards([])
+      setTab('outgoing')
+      void load()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Trade offer failed. Please try again.')
+      // Unlock cards on failure
+      for (const id of offeredIds) {
+        await supabase.from('user_cards').update({ is_locked: false }).eq('id', id)
+      }
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   // ── Respond to trade ─────────────────────────────────────────────────
   async function respond(offer: TradeOffer, action: 'accepted' | 'declined') {
     if (!user) return
-    await supabase.from('trade_offers').update({ status: action, responded_at: new Date().toISOString() }).eq('id', offer.id)
-    if (action === 'accepted') {
-      // Swap ownership
-      for (const id of offer.offered_card_ids)    await supabase.from('user_cards').update({ user_id: user.id,           acquired_via: 'trade', is_locked: false }).eq('id', id)
-      for (const id of offer.requested_card_ids)  await supabase.from('user_cards').update({ user_id: offer.from_user_id, acquired_via: 'trade', is_locked: false }).eq('id', id)
-    } else {
-      for (const id of offer.offered_card_ids)    await supabase.from('user_cards').update({ is_locked: false }).eq('id', id)
+    try {
+      const { error } = await supabase.from('trade_offers').update({ status: action, responded_at: new Date().toISOString() }).eq('id', offer.id)
+      if (error) throw new Error('Failed to respond to trade')
+      if (action === 'accepted') {
+        // Swap ownership
+        for (const id of offer.offered_card_ids) {
+          const { error: err } = await supabase.from('user_cards').update({ user_id: user.id, acquired_via: 'trade', is_locked: false }).eq('id', id)
+          if (err) throw new Error('Failed to transfer offered cards')
+        }
+        for (const id of offer.requested_card_ids) {
+          const { error: err } = await supabase.from('user_cards').update({ user_id: offer.from_user_id, acquired_via: 'trade', is_locked: false }).eq('id', id)
+          if (err) throw new Error('Failed to transfer requested cards')
+        }
+      } else {
+        for (const id of offer.offered_card_ids) {
+          await supabase.from('user_cards').update({ is_locked: false }).eq('id', id)
+        }
+      }
+      void load()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to respond to trade. Please try again.')
     }
-    void load()
   }
 
   function toggleSelect(id: string, list: string[], setter: (v: string[]) => void) {
@@ -318,11 +367,17 @@ export default function TradePage() {
             <button
               type="button"
               onClick={() => void submitOffer()}
-              disabled={offeredIds.length === 0 || requestedIds.length === 0}
+              disabled={offeredIds.length === 0 || requestedIds.length === 0 || submitting}
               className="w-full rounded-lg border border-violet-500/40 bg-violet-900/20 py-3 font-ui text-[11px] uppercase tracking-[0.2em] text-violet-400 hover:bg-violet-900/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
-              <Plus className="inline h-3.5 w-3.5 mr-1.5" />
-              Submit Trade Offer ({offeredIds.length} offered · {requestedIds.length} requested)
+              {submitting ? (
+                'Submitting...'
+              ) : (
+                <>
+                  <Plus className="inline h-3.5 w-3.5 mr-1.5" />
+                  Submit Trade Offer ({offeredIds.length} offered · {requestedIds.length} requested)
+                </>
+              )}
             </button>
           )}
         </div>
