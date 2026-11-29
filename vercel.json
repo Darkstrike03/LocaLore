@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/creatures/:slug", "destination": "/creatures/:slug/index.html" },
     { "source": "(.*)", "destination": "/index.html" }
   ],
   "headers": [
